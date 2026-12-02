@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
 """
-Baseline OCR: run Tesseract on the synthetic scanned intake forms and score the
-result against the answer key.
+OCR the synthetic scanned intake forms with Tesseract, with and without image
+clean-up, and score each version against the answer key.
 
 Steps for each scanned PDF:
   1. Convert the page to a 300 DPI PNG with macOS's built-in `sips` tool.
-  2. Run Tesseract on the PNG and save the text.
+  2. For each VARIANT below, clean the image (see image_cleanup.py) and run Tesseract.
   3. For every text field in the answer key, check whether the correct value
      appears in the OCR text: exact, close (>= 80% similar), or missed.
-
-No image clean-up (straightening, de-noising) is done -- this is the "before"
-number to improve on later.
 
 Requires: Tesseract (`brew install tesseract`). macOS only (uses `sips`).
 
@@ -18,9 +15,10 @@ Usage (from the project folder):
   .venv/bin/python scripts/ocr_scanned_forms.py
 
 Output (ignored by Git):
-  data/processed/ocr/tesseract/<form>.png   page image fed to Tesseract
-  data/processed/ocr/tesseract/<form>.txt   raw OCR text
-  data/processed/ocr/tesseract/scores.csv   per-field results
+  data/processed/ocr/pages/<form>.png          page images before clean-up
+  data/processed/ocr/<variant>/<form>.png      image fed to Tesseract
+  data/processed/ocr/<variant>/<form>.txt      OCR text
+  data/processed/ocr/scores.csv                per-field results, all variants
 """
 
 import csv
@@ -31,11 +29,23 @@ import subprocess
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from PIL import Image
+
+from image_cleanup import preprocess
+
 ROOT = Path(__file__).resolve().parent.parent
 FORMS_DIR = ROOT / "data" / "samples" / "intake_forms"
-OUT_DIR = ROOT / "data" / "processed" / "ocr" / "tesseract"
+OUT_DIR = ROOT / "data" / "processed" / "ocr"
 CLOSE_THRESHOLD = 0.80
 PAGE_HEIGHT_PX = 3300  # 11 inches x 300 DPI
+
+# Each variant adds one more clean-up step, so we can see what each step contributes.
+VARIANTS = {
+    "raw": [],
+    "deskew": ["deskew"],
+    "deskew_denoise": ["deskew", "border", "denoise"],
+    "deskew_denoise_binarize": ["deskew", "border", "denoise", "binarize"],
+}
 
 
 def find_tesseract():
@@ -83,47 +93,71 @@ def best_match(value, ocr_text):
     return best, snippet
 
 
+def score_form(form, ocr_text, variant):
+    rows = []
+    for field, info in form["fields"].items():
+        if info["kind"] != "text" or not info["value"]:
+            continue  # skip checkboxes and blank fields
+        score, snippet = best_match(info["value"], ocr_text)
+        result = "exact" if score == 1.0 else "close" if score >= CLOSE_THRESHOLD else "missed"
+        rows.append({"variant": variant, "form_id": form["form_id"], "field": field, "style": info["style"],
+                     "expected": info["value"], "ocr_best_match": snippet,
+                     "similarity": round(score, 2), "result": result})
+    return rows
+
+
+def pct(subset, results):
+    return sum(r["result"] in results for r in subset) / len(subset)
+
+
 def main():
     tesseract = find_tesseract()
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
     key = json.loads((FORMS_DIR / "answer_key.json").read_text())
     scanned = [f for f in key["forms"] if f["form_type"] == "scanned"]
 
-    rows = []
+    pages_dir = OUT_DIR / "pages"
+    pages_dir.mkdir(parents=True, exist_ok=True)
+    rows, angles = [], {}
+
     for form in scanned:
         stem = Path(form["file"]).stem
-        png, txt = OUT_DIR / f"{stem}.png", OUT_DIR / f"{stem}.txt"
-        pdf_to_png(FORMS_DIR / form["file"], png)
-        ocr_text = run_tesseract(tesseract, png, txt)
+        page_png = pages_dir / f"{stem}.png"
+        pdf_to_png(FORMS_DIR / form["file"], page_png)
+        page = Image.open(page_png)
 
-        for field, info in form["fields"].items():
-            if info["kind"] != "text" or not info["value"]:
-                continue  # skip checkboxes and blank fields
-            score, snippet = best_match(info["value"], ocr_text)
-            result = "exact" if score == 1.0 else "close" if score >= CLOSE_THRESHOLD else "missed"
-            rows.append({"form_id": form["form_id"], "field": field, "style": info["style"],
-                         "expected": info["value"], "ocr_best_match": snippet,
-                         "similarity": round(score, 2), "result": result})
-        print(f"  OCR done: {form['file']}")
+        for variant, steps in VARIANTS.items():
+            vdir = OUT_DIR / variant
+            vdir.mkdir(exist_ok=True)
+            cleaned, info = preprocess(page, steps)
+            if "deskew_angle" in info:
+                angles[form["form_id"]] = info["deskew_angle"]
+            png, txt = vdir / f"{stem}.png", vdir / f"{stem}.txt"
+            cleaned.save(png)
+            rows += score_form(form, run_tesseract(tesseract, png, txt), variant)
+        print(f"  done: {form['file']}")
 
     with open(OUT_DIR / "scores.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
 
-    # ---- Summary ----
-    def summarize(subset):
-        n = len(subset)
-        exact = sum(r["result"] == "exact" for r in subset)
-        close = sum(r["result"] == "close" for r in subset)
-        return f"{n:>3} fields | exact {exact:>3} ({exact / n:4.0%}) | exact+close {exact + close:>3} ({(exact + close) / n:4.0%})"
-
-    print("\nBaseline Tesseract results (text fields only):")
+    # ---- Deskew check: did we find the true tilt? ----
+    print("\nDeskew check (the scan rotated the page by 'true'; we should rotate back by the opposite):")
+    print(f"  {'form':<11} {'true tilt':>9} {'correction':>10} {'error':>6}")
     for form in scanned:
-        print(f"  {form['form_id']}: {summarize([r for r in rows if r['form_id'] == form['form_id']])}")
-    print(f"\n  Typed:       {summarize([r for r in rows if r['style'] == 'typed'])}")
-    print(f"  Handwritten: {summarize([r for r in rows if r['style'] == 'handwritten'])}")
-    print(f"  All:         {summarize(rows)}")
+        true = form["scan_effects"]["rotation_degrees"]
+        found = angles[form["form_id"]]
+        print(f"  {form['form_id']:<11} {true:>9.2f} {found:>10.2f} {abs(true + found):>6.2f}")
+
+    # ---- Accuracy by variant ----
+    print("\nOCR accuracy by variant (% of text fields; exact / exact+close):")
+    print(f"  {'variant':<25} {'typed':>13} {'handwritten':>13} {'all':>13}")
+    for variant in VARIANTS:
+        vr = [r for r in rows if r["variant"] == variant]
+        cells = []
+        for subset in ([r for r in vr if r["style"] == "typed"], [r for r in vr if r["style"] == "handwritten"], vr):
+            cells.append(f"{pct(subset, {'exact'}):4.0%} / {pct(subset, {'exact', 'close'}):4.0%}")
+        print(f"  {variant:<25} {cells[0]:>13} {cells[1]:>13} {cells[2]:>13}")
     print(f"\nDetails: {OUT_DIR / 'scores.csv'}")
 
 
