@@ -1,0 +1,88 @@
+# =========================================================
+# .gitignore — files Git should NEVER track
+# =========================================================
+
+# ---------- Secrets (never commit these) ----------
+.env
+.env.*
+# The example file (placeholder values only) IS allowed:
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+id_rsa*
+id_ed25519*
+secrets/
+credentials*.json
+service-account*.json
+*secret*
+.netrc
+.claude/settings.local.json
+
+# ---------- Data files (keep data out of Git) ----------
+# Everything in data/ is ignored except the README and .gitkeep placeholders.
+data/**
+!data/
+!data/README.md
+!data/*/
+!data/*/.gitkeep
+
+# Common document / data formats anywhere in the repo
+*.pdf
+*.docx
+*.doc
+*.xlsx
+*.xls
+*.csv
+*.tsv
+*.parquet
+*.jsonl
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
+*.zip
+*.tar.gz
+
+# Databases and vector stores
+*.db
+*.sqlite
+*.sqlite3
+chroma/
+.chroma/
+*.faiss
+*.index
+
+# Model files
+models/
+*.bin
+*.safetensors
+*.pt
+*.onnx
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# ---------- Editors / OS ----------
+.DS_Store
+._*
+.vscode/
+.idea/
+*.swp
+
+# ---------- Logs / output ----------
+*.log
+logs/
+outputs/
