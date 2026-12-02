@@ -1,0 +1,4 @@
+# Python libraries this project needs.
+# Install with:  .venv/bin/pip install -r requirements.txt
+reportlab==4.2.5   # draws PDFs (4.3+ needs Python 3.10)
+pillow==11.3.0     # image editing (used to fake scanned documents)
