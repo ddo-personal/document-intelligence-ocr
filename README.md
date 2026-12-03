@@ -77,9 +77,9 @@ flowchart LR
 
 ## Tech stack
 
-Python · Tesseract OCR · Apple Vision (Swift) · Pillow · ReportLab · Git
+Python · Tesseract OCR · Apple Vision (Swift) · Pillow · ReportLab · pytest · Git
 
-**Skills:** OCR, image pre-processing, synthetic test data generation, evaluation against ground truth, error analysis, data privacy practices.
+**Skills:** OCR, image pre-processing, synthetic test data generation, evaluation against ground truth, error analysis, automated testing, data privacy practices.
 
 ---
 
@@ -97,6 +97,8 @@ brew install tesseract
 .venv/bin/python scripts/zonal_ocr.py               # field-by-field OCR
 .venv/bin/python scripts/compare_vision_ocr.py      # Tesseract vs Vision vs hybrid
 .venv/bin/python scripts/make_ocr_report.py --form 8
+
+.venv/bin/pytest                                     # automated tests (about 1 second)
 ```
 
 Generated documents and results go to `data/` and are not committed. Every script recreates them.
@@ -118,7 +120,8 @@ doc-platform/
 │   └── make_ocr_report.py         # HTML comparison report
 ├── data/                # generated locally, ignored by Git
 ├── src/doc_platform/    # application package (in progress)
-├── tests/  notebooks/  docs/
+├── tests/               # automated tests (pytest)
+├── notebooks/  docs/
 ├── requirements.txt
 └── CLAUDE.md            # working rules for the AI coding assistant
 ```

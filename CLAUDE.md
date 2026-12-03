@@ -34,3 +34,4 @@ The owner is a **beginner**. Favor clear, simple, well-explained solutions over 
 
 - Language: Python (to be confirmed when coding starts).
 - Keep commits small, with clear messages describing what changed and why.
+- Run the automated tests (`.venv/bin/pytest`) before every commit; don't commit with failing tests.
