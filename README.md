@@ -109,6 +109,7 @@ Generated documents and results go to `data/` and are not committed. Every scrip
 doc-platform/
 ├── scripts/
 │   ├── generate_intake_forms.py   # synthetic forms + answer key
+│   ├── generate_receipts.py       # synthetic expense receipts + answer key
 │   ├── image_cleanup.py           # deskew, denoise, binarize
 │   ├── ocr_scanned_forms.py       # full-page OCR experiments
 │   ├── zonal_ocr.py               # field-by-field OCR
@@ -140,5 +141,7 @@ Secrets would live in a local `.env` file, which Git ignores; see `.env.example`
 ## About this project
 
 Built as a hands-on way to learn document AI and good engineering habits. I developed it with an AI coding assistant ([Claude Code](https://claude.com/claude-code)), which is credited in the commit history. I directed the work, made the design decisions, reviewed the results, and kept the [project rules](CLAUDE.md): explain each step, never commit secrets, use only synthetic or public data.
+
+**In progress: expense receipts.** `generate_receipts.py` creates 34 synthetic receipts from three fictional business trips plus local expenses. They include restaurant and gas-station slips, a hotel bill, airline e-tickets, car rentals, rideshares, tolls, conference fees and office supplies. Each is rendered as a clean digital receipt, a tilted scan, or a phone photo on a table. The answer key gives each receipt's expense category (airfare, lodging, meals, car rental, ground transport, fuel, parking and tolls, conference, office supplies), its trip, and a per-category breakdown. For example, a hotel bill that includes a restaurant dinner is split into lodging and meals. The next step is an AI layer that reads the OCR text and categorizes, groups and summarizes the receipts, scored against that key.
 
 **Next steps:** extract structured records into a database, add search and question answering over documents, and test on public scanned-document datasets.
