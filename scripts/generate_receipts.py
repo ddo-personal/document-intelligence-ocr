@@ -17,14 +17,17 @@ Everything is fictional: vendor names, addresses, 555-01xx phone numbers, card
 endings. Every receipt carries a "SYNTHETIC TEST RECEIPT" line.
 
 Usage (from the project folder):
-  .venv/bin/python scripts/generate_receipts.py
+  .venv/bin/python scripts/generate_receipts.py                    # the main set of 34
+  .venv/bin/python scripts/generate_receipts.py --handwritten 20   # 20 slips with handwritten tip + total
 
 Output (ignored by Git):
   data/samples/receipts/receipt_01.jpg ... receipt_NN.jpg
   data/samples/receipts/answer_key.json
   data/samples/receipts/answer_key.csv
+  data/samples/receipts_handwritten/hw_01.jpg ... + answer_key.json / .csv   (with --handwritten)
 """
 
+import argparse
 import csv
 import io
 import json
@@ -191,14 +194,60 @@ class Doc:
     def band(self, t, color):
         self.lines.append(dict(kind="band", text=t, color=color))
 
-    def hand(self, label, value):
-        """Printed label with a handwritten value (e.g. tip written in by the customer)."""
-        self.lines.append(dict(kind="hand", label=label, value=value))
+    def hand(self, label, value, writer=None, crossed_out=None):
+        """Printed label with a handwritten value (e.g. tip written in by the customer).
+
+        writer: optional dict describing one person's handwriting (font, pen, size, slant),
+                used by the handwritten batch for more varied, messier writing.
+        crossed_out: optional earlier value that was struck through, with `value` written beside it.
+        """
+        self.lines.append(dict(kind="hand", label=label, value=value, writer=writer, crossed_out=crossed_out))
 
 
 MONO_FONTS = ["Courier New.ttf", "Andale Mono.ttf", "PTMono.ttc", "Menlo.ttc"]
 PAGE_FONTS = [("Arial.ttf", "Arial Bold.ttf"), ("Verdana.ttf", "Verdana Bold.ttf"),
               ("Times New Roman.ttf", "Times New Roman Bold.ttf")]
+
+
+PENS = [("blue ballpoint", (30, 50, 140), 0), ("black ballpoint", (20, 20, 25), 0),
+        ("black marker", (15, 15, 15), 1), ("blue gel", (20, 60, 170), 1), ("red pen", (150, 25, 30), 0)]
+
+
+def make_writer(rng):
+    """One customer's handwriting: the same person fills in tip and total."""
+    pen, color, stroke = rng.choice(PENS)
+    return dict(font=rng.choice(HAND_FONTS), pen=pen, color=color, stroke=stroke,
+                scale=rng.uniform(1.3, 2.0), slant=rng.uniform(-8, 8), dollar=rng.random() < 0.4)
+
+
+def draw_messy_hand(img, rng, line, writer, x0, right, baseline, size):
+    """Write a value by hand: drawn on its own little sheet, tilted, then pasted onto the slip."""
+    font = ImageFont.truetype(str(find_font(writer["font"])), int(size * writer["scale"]))
+    parts = ([line["crossed_out"]] if line["crossed_out"] else []) + [line["value"]]
+    text = "   ".join(parts)
+    w = int(font.getlength(text)) + 40
+    h = int(size * writer["scale"] * 2)
+    sheet = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sheet)
+    # Some handwriting fonts (Bradley Hand) hang digits below the baseline; lift the text by
+    # that amount so the ink rests on the printed line instead of being cut through by it.
+    hang = max(0, font.getbbox(text, anchor="ls")[3] - 2)
+    sd.text((20, h * 0.7 - hang), text, font=font, fill=writer["color"] + (255,), anchor="ls",
+            stroke_width=writer["stroke"], stroke_fill=writer["color"] + (255,))
+    if line["crossed_out"]:                                   # strike through the first (wrong) value
+        cw = font.getlength(line["crossed_out"])
+        for k in range(2):
+            yy = h * 0.7 - size * writer["scale"] * rng.uniform(0.25, 0.4)
+            sd.line([(14, yy + k * 5), (26 + cw, yy - 4 + k * 3)], fill=writer["color"] + (255,), width=3)
+    angle = writer["slant"] + rng.uniform(-3, 3)
+    sheet = sheet.rotate(angle, resample=Image.BICUBIC, expand=True)
+    # Rotation turns around the sheet's centre, so the baseline (0.2*h below the centre)
+    # ends up at about sheet.height/2 + 0.2*h*cos(angle) in the rotated sheet.
+    rotated_baseline = sheet.height / 2 + 0.2 * h * math.cos(math.radians(angle))
+    x = int(x0 + (right - x0) * rng.uniform(0.0, 0.25))
+    x = min(x, int(right - sheet.width * 0.8))                # long values can run past the line
+    y = int(baseline - rotated_baseline + rng.uniform(-8, 1))  # sit on or just above the line
+    img.paste(sheet, (x, y), sheet)
 
 
 def render_doc(doc, rng):
@@ -284,9 +333,12 @@ def render_doc(doc, rng):
             put(margin, line["label"], f, True, "ls")
             x0 = margin + (right - margin) * 0.45
             d.line([(x0, y + lh * 1.25), (right, y + lh * 1.25)], fill=ink, width=2)
-            jitter = rng.uniform(-6, 6)
-            d.text((x0 + (right - x0) * rng.uniform(0.15, 0.35), y + lh * 1.15 + jitter), line["value"],
-                   font=hand_font, fill=hand_ink, anchor="ls")
+            if line["writer"]:
+                draw_messy_hand(img, rng, line, line["writer"], x0, right, y + lh * 1.15, size)
+            else:
+                jitter = rng.uniform(-6, 6)
+                d.text((x0 + (right - x0) * rng.uniform(0.15, 0.35), y + lh * 1.15 + jitter), line["value"],
+                       font=hand_font, fill=hand_ink, anchor="ls")
         y += h
     return img
 
@@ -369,6 +421,74 @@ def build_restaurant(rng, city, trip, day, vendor):
     note = "tip handwritten" if handwritten else ""
     return record("meals", "thermal", vendor, when, city, trip, items, subtotal, tax, tip, total, card,
                   {"meals": total}, doc, note)
+
+
+def build_handwritten_slip(rng, city, day, vendor):
+    """A signed restaurant card slip where the customer writes the tip and total by hand."""
+    when = datetime.combine(day, time(rng.choice([12, 13, 18, 19, 20, 21]), rng.randint(0, 59)))
+    guests = rng.choice([1, 1, 2, 2, 3, 4])
+    items = []
+    for _ in range(guests):
+        name, lo, hi = rng.choice(DINNER)
+        items.append((name, pick_price(rng, lo, hi, 1.0)))
+        name, lo, hi = rng.choice(DRINKS)
+        items.append((name, pick_price(rng, lo, hi, 0.5)))
+    subtotal = sum(p for _, p in items)
+    tax = D(subtotal * Decimal(str(LOCATIONS[city]["sales"])))
+    amount = subtotal + tax
+    habit = rng.choice(["percent", "percent", "round_total"])
+    if habit == "round_total":                                # tip so the total is a whole dollar amount
+        total = D(int(amount * Decimal("1.2")) + 1)
+        tip = total - amount
+    else:
+        tip = D(round(float(amount) * rng.choice([0.15, 0.18, 0.2, 0.22, 0.25])))
+        total = amount + tip
+    card = COMPANY_CARD if rng.random() < 0.8 else PERSONAL_CARD
+    writer = make_writer(rng)
+
+    def written(value, allow_whole):
+        if allow_whole and value == int(value) and rng.random() < 0.4:
+            s = str(int(value))                               # "8" instead of "8.00"
+        else:
+            s = money(value)
+        return ("$" + s) if writer["dollar"] else s
+
+    tip_written = written(tip, allow_whole=True)
+    total_written = written(total, allow_whole=False)
+    crossed = None
+    if rng.random() < 0.15:                                   # changed their mind about the tip
+        crossed = written(tip + D(rng.choice([-3, -2, 2, 3])), allow_whole=True)
+
+    doc = Doc("thermal")
+    thermal_header(doc, rng, vendor, city)
+    doc.text(f"Server: {rng.choice(SERVERS)}   Table {rng.randint(1, 40)}")
+    doc.text(f"Check #{rng.randint(1000, 9999)}   Guests: {guests}")
+    doc.text(fmt_dt(rng, when))
+    doc.rule()
+    for name, price in items:
+        doc.lr(f"1 {name}", money(price))
+    doc.rule()
+    doc.lr("Subtotal", money(subtotal))
+    doc.lr("Tax", money(tax))
+    doc.lr("Amount", money(amount), bold=True)
+    doc.gap()
+    doc.text(card_text(card, rng.randint(0, 2)))
+    doc.text(f"Auth code: {rng.randint(100000, 999999)}")
+    if rng.random() < 0.5:
+        doc.text("Suggested tip:")                       # printed amounts that are NOT the tip
+        doc.text("  " + "  ".join(f"{p}%={money(D(amount * Decimal(p) / 100))}" for p in (18, 20, 22)))
+    doc.gap()
+    doc.hand("TIP", tip_written, writer, crossed_out=crossed)
+    doc.hand("TOTAL", total_written, writer)
+    doc.gap()
+    doc.text("X______________________________")
+    doc.center("MERCHANT COPY" if rng.random() < 0.5 else "CUSTOMER COPY")
+    rec = record("meals", "thermal", vendor, when, city, "none", items, subtotal, tax, tip, total, card,
+                 {"meals": total}, doc, note="tip and total handwritten" + ("; tip corrected" if crossed else ""))
+    rec.update(amount_before_tip=str(amount), tip_written=tip_written, total_written=total_written,
+               tip_crossed_out=crossed or "", tip_habit=habit,
+               handwriting=dict(font=writer["font"], pen=writer["pen"], slant=round(writer["slant"], 1)))
+    return rec
 
 
 def build_cafe(rng, city, trip, day, vendor):
@@ -1012,7 +1132,60 @@ def style_photo(img, rng):
     return img, dict(rotation_degrees=round(angle, 2), background=kind, lighting=round(strength, 2))
 
 
+HANDWRITTEN_DIR = ROOT / "data" / "samples" / "receipts_handwritten"
+HANDWRITTEN_SEED = 4242
+
+
+def make_handwritten_batch(n):
+    """N restaurant slips, all with handwritten tip and total, in their own folder."""
+    rng = random.Random(HANDWRITTEN_SEED)
+    HANDWRITTEN_DIR.mkdir(parents=True, exist_ok=True)
+    key = []
+    for i in range(1, n + 1):
+        city = rng.choice(list(LOCATIONS))
+        day = date(2026, 1, 5) + timedelta(days=rng.randrange(330))
+        rec = build_handwritten_slip(rng, city, day, rng.choice(RESTAURANTS))
+        doc = rec.pop("doc")
+        img = render_doc(doc, rng)
+        img, effects = age_paper(img, rng, thermal=True)
+        style = rng.choices(["clean", "scan", "photo"], [0.1, 0.4, 0.5])[0]
+        if style == "scan":
+            img, more = style_scan(img, rng)
+            effects.update(more)
+        elif style == "photo":
+            img, more = style_photo(img, rng)
+            effects.update(more)
+        quality = 92 if style == "clean" else rng.randint(62, 85)
+        img = to_jpeg(img, quality)
+        effects["jpeg_quality"] = quality
+        name = f"hw_{i:02d}.jpg"
+        img.save(HANDWRITTEN_DIR / name, quality=95)
+        key.append(dict(receipt_id=f"H{i:02d}", file=name, style=style, image_effects=effects, **rec))
+        print(f"  {name}  {style:<5}  {rec['handwriting']['pen']:<15} tip {rec['tip_written']:>7}"
+              f"  total {rec['total_written']:>8}  {rec['note']}")
+    meta = dict(generator="scripts/generate_receipts.py --handwritten", seed=HANDWRITTEN_SEED,
+                notice="All receipts are synthetic. Vendors, people and card numbers are fictional.",
+                categories=CATEGORIES)
+    (HANDWRITTEN_DIR / "answer_key.json").write_text(json.dumps(dict(meta, receipts=key), indent=2))
+    cols = ["receipt_id", "file", "style", "vendor", "date", "city", "amount_before_tip", "tip", "total",
+            "tip_written", "total_written", "tip_crossed_out", "tip_habit", "note"]
+    with open(HANDWRITTEN_DIR / "answer_key.csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols)
+        w.writeheader()
+        for r in key:
+            w.writerow({c: r[c] for c in cols})
+    print(f"\n{n} handwritten-tip receipts written to {HANDWRITTEN_DIR}")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--handwritten", type=int, metavar="N",
+                        help="instead of the main set, make N restaurant slips with handwritten tip and total")
+    args = parser.parse_args()
+    if args.handwritten:
+        make_handwritten_batch(args.handwritten)
+        return
+
     rng = random.Random(SEED)
     receipts = build_all(rng)
     rng.shuffle(receipts)                       # file order says nothing about trip or category
