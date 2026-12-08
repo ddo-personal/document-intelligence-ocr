@@ -1,6 +1,9 @@
 # Document Intelligence Platform
 
-A learning and portfolio project that extracts structured data from scanned forms and business receipts, including handwriting. It covers the full loop: generating realistic test documents with an answer key, running OCR, improving the pipeline step by step, and measuring every change against ground truth.
+[![tests](https://github.com/ddo-personal/document-intelligence-ocr/actions/workflows/tests.yml/badge.svg)](https://github.com/ddo-personal/document-intelligence-ocr/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+An OCR pipeline that extracts structured data from scanned forms and business receipts, including handwriting, measured against an answer key. It covers the full loop: generating realistic test documents with an answer key, running OCR, improving the pipeline step by step, and measuring every change against ground truth.
 
 **Headline results:**
 - **Healthcare intake forms** (tilted, grainy scans with handwritten fields): the final pipeline reads **84% of field values exactly right** (91% of typed fields) and **100% of checkboxes**, up from a 69% full-page OCR baseline that was scored more leniently.
@@ -193,6 +196,12 @@ Secrets would live in a local `.env` file, which Git ignores; see `.env.example`
 
 ## About this project
 
-Built as a hands-on way to learn document AI and good engineering habits. I developed it with an AI coding assistant ([Claude Code](https://claude.com/claude-code)), which is credited in the commit history. I directed the work, made the design decisions, reviewed the results, and kept the [project rules](CLAUDE.md): explain each step, never commit secrets, use only synthetic or public data.
+Built to work through document AI end to end, with every change measured against ground truth. I developed it with an AI coding assistant ([Claude Code](https://claude.com/claude-code)), which is credited in the commit history. I directed the work, made the design decisions, reviewed the results, and kept the [project rules](CLAUDE.md): explain each step, never commit secrets, use only synthetic or public data.
 
 **Next steps:** run the AI layer and measure how accurately it categorizes, splits and groups receipts; extract structured records into a database; add search and question answering over documents; and test on public scanned-document datasets.
+
+---
+
+## License
+
+[MIT](LICENSE). All documents are synthetic; any resemblance to real people or businesses is coincidental.
