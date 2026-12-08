@@ -4,9 +4,9 @@ Instructions for Claude Code when working in this repository.
 
 ## About the project
 
-A **document intelligence platform** built for learning and as a portfolio piece. It will ingest documents (PDFs, scans, text), extract text and structured fields, and let users search and ask questions about them.
+A **document intelligence platform**. It ingests documents (PDFs, scans, text), extracts text and structured fields, and measures every step against an answer key. Planned next: search and questions over the documents.
 
-The owner is a **beginner**. Favor clear, simple, well-explained solutions over clever or advanced ones.
+Favor clear, simple, well-explained solutions over clever ones, and define new terms the first time they appear.
 
 ## Rules (always follow)
 

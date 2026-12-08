@@ -1,6 +1,6 @@
 # Runs the automated tests on GitHub's servers after every push.
-# Linux has no Apple Vision, and no test needs it. Tesseract is installed so the
-# end-to-end OCR test runs too. No API key is used.
+# macOS, like the project: the document generators use macOS system fonts.
+# Tesseract is installed so the end-to-end OCR test runs too. No API key is used.
 name: tests
 
 on:
@@ -12,8 +12,8 @@ permissions:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,7 +21,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install Tesseract OCR
-        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+        run: brew install tesseract
       - name: Install Python libraries
         run: pip install -r requirements.txt
       - name: Run tests
